@@ -384,7 +384,7 @@
     </main>
 
     <script>
-        const APP_DATA_VERSION = 'peag-answer-search-andrei-mcqs-2026-06-24';
+        const APP_DATA_VERSION = 'schelet-master-2026-12-14-1';
         const TOP_SET_IDS = ['uscatu_legit', 'holy_grail_not_in_uscatu_legit', 'holy_grail'];
         const state = {
             config: null,
@@ -571,9 +571,15 @@
             `).join('');
         }
 
+        function topSetIds() {
+            const valid = (state.config.displayOrder || []).filter(setId => state.config.sets[setId]);
+            if (TOP_SET_IDS.length) return TOP_SET_IDS.filter(setId => state.config.sets[setId]);
+            return valid.slice(0, 3);
+        }
+
         async function init() {
             state.config = await fetchJson('data/config.json');
-            state.selectedSets = new Set(TOP_SET_IDS.filter(setId => state.config.sets[setId]));
+            state.selectedSets = new Set(topSetIds());
             renderSetGrid();
             els.loadStatus.textContent = `${state.config.displayOrder.length} sets available. ${state.selectedSets.size} top sets selected.`;
         }
@@ -594,7 +600,7 @@
         els.query.addEventListener('input', () => {
             if (state.lastQuery) runSearch();
         });
-        els.topSetsButton.addEventListener('click', () => setSelectedSets(TOP_SET_IDS.filter(setId => state.config.sets[setId])));
+        els.topSetsButton.addEventListener('click', () => setSelectedSets(topSetIds()));
         els.selectAllButton.addEventListener('click', () => setSelectedSets(state.config.displayOrder.filter(setId => state.config.sets[setId])));
         els.clearButton.addEventListener('click', () => setSelectedSets([]));
         els.roButton.addEventListener('click', () => setLanguage('ro'));

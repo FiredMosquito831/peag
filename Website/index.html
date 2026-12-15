@@ -85,7 +85,7 @@
 
     <script type="text/babel">
         const { useState, useEffect, useMemo, useRef } = React;
-        const APP_DATA_VERSION = 'peag-andrei-mcqs-2026-06-24';
+        const APP_DATA_VERSION = 'schelet-master-2026-12-14-1';
         const fetchJson = (path) => fetch(`${path}?v=${encodeURIComponent(APP_DATA_VERSION)}`, { cache: 'no-store' }).then(res => res.json());
         const LANGUAGE_OPTIONS = {
             ro: { label: 'Romana', short: 'RO', subtitle: 'Seturile romanesti curente' },
@@ -355,7 +355,18 @@
             return selected;
         };
 
-        function processQuestions(rawData) {
+        function processQuestions(rawData, quizOptions) {
+            const shouldShuffle = !quizOptions || quizOptions.shuffleAnswers !== false;
+            const normalizeImages = (images) => (Array.isArray(images) ? images : [])
+                .map((image, index) => {
+                    if (typeof image === 'string') return { src: image, alt: `Question image ${index + 1}` };
+                    return {
+                        src: String(image?.src || '').trim(),
+                        alt: String(image?.alt || `Question image ${index + 1}`).trim()
+                    };
+                })
+                .filter(image => image.src);
+
             const questions = getQuestionList(rawData);
             return questions
                 .filter(q => q && q.question && q.answers)
@@ -370,15 +381,16 @@
                 const normalizedAnswers = rawAnswers
                     .map((ans) => {
                         const cleanText = String(ans.text || '').replace(/^[a-zA-Z]\)\s*/, '').trim();
-                        return { text: cleanText, isCorrect: Boolean(ans.isCorrect) };
+                        return { text: cleanText, isCorrect: Boolean(ans.isCorrect), images: normalizeImages(ans.images) };
                     })
-                    .filter(ans => ans.text && !/^[,.;:"'`]+$/.test(ans.text));
+                    .filter(ans => (ans.text && !/^[,.;:"'`]+$/.test(ans.text)) || ans.images.length);
 
-                const options = shuffleArray(normalizedAnswers)
+                const options = (shouldShuffle ? shuffleArray(normalizedAnswers) : normalizedAnswers)
                     .map((ans, index) => ({
                         id: String.fromCharCode(97 + index),
                         text: ans.text,
-                        isCorrect: ans.isCorrect
+                        isCorrect: ans.isCorrect,
+                        images: ans.images
                     }));
 
                 const correctAnswers = options.filter(o => o.isCorrect).map(o => o.id);
@@ -388,9 +400,14 @@
                 return {
                     id: q.id,
                     text: q.question,
+                    images: normalizeImages(q.images),
                     options: options,
                     correctAnswers: correctAnswers,
-                    isMultiple: correctAnswers.length > 1
+                    isMultiple: correctAnswers.length > 1,
+                    code: typeof q.code === 'string' && q.code.trim() ? q.code : null,
+                    explanation: typeof q.explanation === 'string' && q.explanation.trim() ? q.explanation : null,
+                    category: q.category || q.src || null,
+                    source: q.source || null
                 };
             }).filter(Boolean);
         }
@@ -447,7 +464,7 @@
             );
         }
 
-        function QuestionCard({ question, index, selectedOptions, onSelect, showFeedback, score, mode = 'exam' }) {
+        function QuestionCard({ question, index, selectedOptions, onSelect, showFeedback, score, mode = 'exam', quizOptions }) {
             if (!question) return null;
 
             const currentSelection = selectedOptions || [];
@@ -463,6 +480,11 @@
                                 Question {index + 1}
                             </span>
                             <span className="text-[10px] text-gray-400 dark:text-gray-500">ID: {question.id}</span>
+                            {question.category && (
+                                <span className="inline-block px-1.5 py-0.5 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-[10px] font-bold rounded uppercase tracking-wide" title={question.source || undefined}>
+                                    {question.category}
+                                </span>
+                            )}
                             {question.isMultiple && (
                                 <span className="inline-block px-1.5 py-0.5 bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-200 text-[10px] font-bold rounded uppercase tracking-wide flex items-center gap-1">
                                     <i className="ph-bold ph-check-square"></i>
@@ -479,6 +501,22 @@
                         <h2 className="text-base md:text-lg font-bold text-gray-800 dark:text-gray-100 leading-tight whitespace-pre-wrap">
                             {question.text}
                         </h2>
+                        {Array.isArray(question.images) && question.images.length > 0 && (
+                            <div className="mt-3 space-y-3">
+                                {question.images.map((image, imageIndex) => (
+                                    <img
+                                        key={`${question.id}-image-${imageIndex}`}
+                                        src={image.src}
+                                        alt={image.alt || `Question ${index + 1} image ${imageIndex + 1}`}
+                                        className="max-w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-white object-contain"
+                                        loading="lazy"
+                                    />
+                                ))}
+                            </div>
+                        )}
+                        {question.code && (
+                            <pre className="mt-3 p-3 bg-gray-900 dark:bg-black/60 text-gray-100 text-xs rounded-lg overflow-x-auto font-mono leading-relaxed whitespace-pre border border-gray-700">{question.code}</pre>
+                        )}
                     </div>
 
                     <div className="space-y-2 flex-grow">
@@ -526,7 +564,22 @@
                                         {!question.isMultiple && isSelected && <div className="w-2 h-2 bg-white rounded-full"></div>}
                                         {!isSelected && <span className="text-[10px]">{opt.id.toUpperCase()}</span>}
                                     </div>
-                                    <span className="mt-0.5 flex-grow font-medium text-sm leading-snug">{opt.text}</span>
+                                    <span className="mt-0.5 flex-grow font-medium text-sm leading-snug">
+                                        {opt.text && <span className="block">{opt.text}</span>}
+                                        {Array.isArray(opt.images) && opt.images.length > 0 && (
+                                            <span className="mt-2 block space-y-2">
+                                                {opt.images.map((image, imageIndex) => (
+                                                    <img
+                                                        key={`${opt.id}-image-${imageIndex}`}
+                                                        src={image.src}
+                                                        alt={image.alt || `Option ${opt.id.toUpperCase()} image ${imageIndex + 1}`}
+                                                        className="max-w-full rounded-md border border-gray-200 dark:border-gray-700 bg-white object-contain"
+                                                        loading="lazy"
+                                                    />
+                                                ))}
+                                            </span>
+                                        )}
+                                    </span>
 
                                     {showFeedback && (
                                         <div className="w-5 flex-shrink-0 self-center">
@@ -538,11 +591,100 @@
                             )
                         })}
                     </div>
+                    {showFeedback && quizOptions?.showExplanation && question.explanation && (
+                        <div className="mt-3 p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800 rounded-lg text-xs text-blue-900 dark:text-blue-200 leading-relaxed whitespace-pre-wrap">
+                            <span className="font-bold block mb-1"><i className="ph-bold ph-lightbulb"></i> Explicație</span>
+                            {question.explanation}
+                        </div>
+                    )}
                 </div>
             );
         }
 
         // --- 4. SCREENS ---
+
+        function SetupGuidePanel({ side }) {
+            const isLeft = side === 'left';
+            const items = isLeft ? [
+                {
+                    icon: 'ph-number-circle-one',
+                    title: 'Choose what to study',
+                    text: 'Use Question Sets to select one source or combine multiple sets into one mixed quiz.'
+                },
+                {
+                    icon: 'ph-translate',
+                    title: 'Language switch',
+                    text: 'Romana and English load matching set files when translations or mirrors are available.'
+                },
+                {
+                    icon: 'ph-cards',
+                    title: 'Exam vs Practice',
+                    text: 'Exam shows one question at a time with Check/Next flow. Practice shows the full list and grades after submit.'
+                },
+                {
+                    icon: 'ph-dice-five',
+                    title: 'Question selection',
+                    text: 'Pick a preset, all available questions, or a custom amount. The site prioritizes unseen questions for variety.'
+                }
+            ] : [
+                {
+                    icon: 'ph-database',
+                    title: 'Main contents',
+                    text: 'Includes the USCATU LEGIT, HOLY GRAIL, Andrei MCQs, PEAG GRILE, THE ULTIMATE GRILE and the other PEAG question sets.'
+                },
+                {
+                    icon: 'ph-check-circle',
+                    title: 'Correct Answers',
+                    text: 'Opens a searchable answer viewer where you can select sets and look up question text or answer text.'
+                },
+                {
+                    icon: 'ph-download-simple',
+                    title: 'Study Materials',
+                    text: 'Contains the EA/GA theory manual, the GA/ES practice workbook, courses 1-10, presentation slides, recap notes, and the MCQ source PDFs.'
+                },
+                {
+                    icon: 'ph-floppy-disk',
+                    title: 'Saved session',
+                    text: 'If you leave mid-quiz, the browser saves progress locally and offers Continue Previous Session.'
+                }
+            ];
+
+            return (
+                <aside className="w-full xl:sticky xl:top-6 text-left">
+                    <div className="bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-gray-100 dark:border-gray-700 rounded-2xl shadow-xl p-5">
+                        <div className="flex items-center gap-2 mb-4">
+                            <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${isLeft ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-300' : 'bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-300'}`}>
+                                <i className={`ph-bold ${isLeft ? 'ph-compass' : 'ph-books'} text-lg`}></i>
+                            </div>
+                            <div>
+                                <p className="text-[10px] uppercase tracking-[0.18em] font-black text-gray-400 dark:text-gray-500">{isLeft ? 'Quick Tutorial' : 'Contents Guide'}</p>
+                                <h2 className="text-sm font-black text-gray-800 dark:text-white">{isLeft ? 'How to use the site' : 'What the buttons open'}</h2>
+                            </div>
+                        </div>
+
+                        <div className="space-y-3">
+                            {items.map((item) => (
+                                <div key={item.title} className="flex gap-3">
+                                    <div className="mt-0.5 w-7 h-7 rounded-lg bg-gray-100 dark:bg-gray-700 flex items-center justify-center flex-shrink-0">
+                                        <i className={`ph-bold ${item.icon} text-gray-600 dark:text-gray-200 text-sm`}></i>
+                                    </div>
+                                    <div>
+                                        <h3 className="text-xs font-black text-gray-800 dark:text-gray-100">{item.title}</h3>
+                                        <p className="text-[11px] leading-relaxed text-gray-500 dark:text-gray-400 mt-0.5">{item.text}</p>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-700">
+                            <p className="text-[11px] leading-relaxed text-gray-500 dark:text-gray-400">
+                                Tip: for single-answer questions, click one option. For multi-answer questions, select every correct option before checking or submitting.
+                            </p>
+                        </div>
+                    </div>
+                </aside>
+            );
+        }
 
         // SetupScreen - Now uses config and allQuestionData props for dynamic set management
         // Props changed: difficulty -> currentSetId, setDifficulty -> setCurrentSetId
@@ -556,6 +698,8 @@
             const [isCustom, setIsCustom] = useState(false);
             const [mode, setMode] = useState('exam');
             const [selectedPart, setSelectedPart] = useState('all');
+            const [shuffleAnswers, setShuffleAnswers] = useState(() => localStorage.getItem('quiz_opt_shuffle') !== 'off');
+            const [showExplanation, setShowExplanation] = useState(() => localStorage.getItem('quiz_opt_explain') === 'on');
             // Multi-set selection: track which sets are selected
             const allSetIds = useMemo(() => getConfiguredSetIds(config), [config]);
             const [selectedSets, setSelectedSets] = useState([currentSetId]);
@@ -616,7 +760,9 @@
                 } else {
                     countToStart = Math.min(selectedCount, totalAvailable);
                 }
-                onStart(countToStart, mode, selectedPart, selectedSets);
+                localStorage.setItem('quiz_opt_shuffle', shuffleAnswers ? 'on' : 'off');
+                localStorage.setItem('quiz_opt_explain', showExplanation ? 'on' : 'off');
+                onStart(countToStart, mode, selectedPart, selectedSets, { shuffleAnswers, showExplanation });
             };
 
             // Dynamic presets from config
@@ -630,14 +776,19 @@
             }, [currentSetId, totalAvailable]);
 
             return (
-                <div className="flex flex-col items-center justify-center min-h-screen p-4 text-center fade-in">
-                    <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-xl max-w-md w-full border border-gray-100 dark:border-gray-700">
+                <div className="min-h-screen p-4 xl:p-6 fade-in">
+                    <div className="mx-auto grid w-full max-w-7xl grid-cols-1 xl:grid-cols-[minmax(230px,1fr)_minmax(420px,448px)_minmax(230px,1fr)] gap-4 xl:gap-6 items-start xl:pt-4">
+                    <div className="order-2 xl:order-1">
+                        <SetupGuidePanel side="left" />
+                    </div>
+                    <div className="order-1 xl:order-2 flex justify-center">
+                    <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-xl max-w-md w-full border border-gray-100 dark:border-gray-700 text-center">
                         <div className="mb-5">
                             <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 mb-3">
                                 <i className="ph-fill ph-student text-2xl"></i>
                             </div>
                             <h1 className="text-xl font-bold text-gray-800 dark:text-white leading-tight">{websiteConfig?.title || 'PEAG Quiz'}</h1>
-                            <p className="text-xs text-blue-600 dark:text-blue-400 font-medium mt-1">Evolutive Programming Algorithms</p>
+                            <p className="text-xs text-blue-600 dark:text-blue-400 font-medium mt-1">{websiteConfig?.subtitle || 'Evolutive Programming Algorithms'}</p>
                         </div>
 
                         <div className="mb-4 p-1 bg-gray-100 dark:bg-gray-700 rounded-xl flex gap-1">
@@ -746,6 +897,19 @@
                                 </div>
                             </div>
 
+                            {/* Quiz options */}
+                            <div className="text-left">
+                                <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide ml-1 block mb-2">Opțiuni</label>
+                                <button type="button" onClick={() => setShuffleAnswers(v => !v)} className={`w-full mb-1.5 p-2.5 rounded-lg border text-left text-xs font-bold flex items-center justify-between transition-all ${shuffleAnswers ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-500 text-blue-700 dark:text-blue-300' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300'}`}>
+                                    <span><i className="ph-bold ph-shuffle mr-1.5"></i>Amestecă răspunsurile</span>
+                                    <span className={`w-9 h-5 rounded-full relative transition-colors flex-shrink-0 ${shuffleAnswers ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-600'}`}><span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-all ${shuffleAnswers ? 'left-[18px]' : 'left-0.5'}`}></span></span>
+                                </button>
+                                <button type="button" onClick={() => setShowExplanation(v => !v)} className={`w-full p-2.5 rounded-lg border text-left text-xs font-bold flex items-center justify-between transition-all ${showExplanation ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-500 text-amber-700 dark:text-amber-300' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300'}`}>
+                                    <span><i className="ph-bold ph-lightbulb mr-1.5"></i>Arată explicația după răspuns</span>
+                                    <span className={`w-9 h-5 rounded-full relative transition-colors flex-shrink-0 ${showExplanation ? 'bg-amber-500' : 'bg-gray-300 dark:bg-gray-600'}`}><span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-all ${showExplanation ? 'left-[18px]' : 'left-0.5'}`}></span></span>
+                                </button>
+                            </div>
+
                             {/* Number of Questions */}
                             <div className="text-left">
                                 <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide ml-1 block mb-2">Number of Questions <span className="font-normal text-gray-400 normal-case">(Available: {totalAvailable})</span></label>
@@ -771,13 +935,21 @@
                             <span>Start New Quiz</span>
                             <i className="ph-bold ph-caret-right"></i>
                         </button>
+                        <a href="adauga.html" className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-bold text-gray-400 dark:text-gray-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+                            <i className="ph-bold ph-plus-circle"></i> Adaugă materii / întrebări noi
+                        </a>
+                    </div>
+                    </div>
+                    <div className="order-3">
+                        <SetupGuidePanel side="right" />
+                    </div>
                     </div>
                 </div>
             );
         }
 
         // Exam Mode: One Question at a Time, Multi-select, Check -> Next flow
-        function ExamModeScreen({ questions, currentIdx, answers, onAnswer, onNext, onExit }) {
+        function ExamModeScreen({ questions, currentIdx, answers, onAnswer, onNext, onExit, quizOptions }) {
             const [isChecked, setIsChecked] = useState(false);
 
             useEffect(() => {
@@ -836,6 +1008,7 @@
                         showFeedback={isChecked}
                         score={currentPoints}
                         mode="exam"
+                        quizOptions={quizOptions}
                     />
 
                     <div className="fixed bottom-0 left-0 w-full bg-white/95 dark:bg-gray-800/95 backdrop-blur-md border-t border-gray-200 dark:border-gray-700 p-3 flex justify-center z-20">
@@ -863,7 +1036,7 @@
         }
 
         // Practice Mode: List View, Submit All at End
-        function PracticeModeScreen({ questions, answers, onAnswer, isSubmitted, onSubmit, onExit }) {
+        function PracticeModeScreen({ questions, answers, onAnswer, isSubmitted, onSubmit, onExit, quizOptions }) {
             if (!questions || questions.length === 0) return <div>Loading...</div>;
 
             const progress = Object.keys(answers).length;
@@ -922,6 +1095,7 @@
                                 showFeedback={isSubmitted}
                                 score={isSubmitted ? calculatePointsForQuestion(q, answers[q.id], questions.length) : undefined}
                                 mode="practice"
+                                quizOptions={quizOptions}
                             />
                         ))}
                     </div>
@@ -1018,9 +1192,10 @@
             const [gameMode, setGameMode] = useState('exam');
             // currentSetId: Which question set is active (e.g., 'previous', 'generated', 'book')
             // Will be set from config after loading
-            const [currentSetId, setCurrentSetId] = useState('uscatu_legit');
+            const [currentSetId, setCurrentSetId] = useState('arrays');
             // Track which part/chapter is selected for history tracking
             const [selectedPart, setSelectedPart] = useState('all');
+            const [quizOptions, setQuizOptions] = useState({ shuffleAnswers: true, showExplanation: false });
             const [questionsPool, setQuestionsPool] = useState([]);
 
             // State
@@ -1101,7 +1276,7 @@
                     });
             }, []);
 
-            // Combine questions from ALL loaded sets (PEAG has no chapters)
+            // Combine questions from all loaded sets. This starter currently has no chapters.
             useEffect(() => {
                 if (!config || !allQuestionData || Object.keys(allQuestionData).length === 0) return;
 
@@ -1126,6 +1301,7 @@
                         gameMode,
                         currentSetId,      // Using new set ID instead of old 'difficulty'
                         selectedPart,      // Track which chapter/part was selected
+                        quizOptions,       // Shuffle answers / show explanation preferences
                         activeQuestions,
                         answers,
                         currentIndex,
@@ -1134,7 +1310,7 @@
                     localStorage.setItem('mgmt_session', JSON.stringify(sessionData));
                     setHasSavedSession(true);
                 }
-            }, [screen, gameMode, currentSetId, selectedPart, activeQuestions, answers, currentIndex, isSubmitted, language]);
+            }, [screen, gameMode, currentSetId, selectedPart, quizOptions, activeQuestions, answers, currentIndex, isSubmitted, language]);
 
             useEffect(() => {
                 if (isDark) {
@@ -1152,11 +1328,13 @@
              * Questions you've seen before are deprioritized.
              * @param {number} count - Number of questions
              * @param {string} mode - 'exam' or 'practice'
-             * @param {string} part - Chapter/part ID (always 'all' for PEAG sets)
+             * @param {string} part - Chapter/part ID, or 'all' when the active sets have no chapters.
              * @param {Array} sets - Array of selected set IDs (can be multiple)
              */
-            const startGame = (count, mode, part, sets) => {
+            const startGame = (count, mode, part, sets, options) => {
                 setSelectedPart(part);
+                const opts = options || quizOptions || { shuffleAnswers: true, showExplanation: false };
+                setQuizOptions(opts);
 
                 // Combine questions from all selected sets
                 let combinedRaw = [];
@@ -1168,7 +1346,7 @@
                 // Reassign IDs to avoid conflicts when combining sets
                 const combinedWithUniqueIds = combinedRaw.map((q, idx) => ({ ...q, id: idx + 1 }));
 
-                const processedPool = processQuestions(combinedWithUniqueIds);
+                const processedPool = processQuestions(combinedWithUniqueIds, opts);
                 let filteredPool = [...processedPool];
 
                 // Only apply ID range filter for single-set quizzes with chapter selection
@@ -1209,10 +1387,11 @@
                         // Map old values to new set IDs
                         if (sess.difficulty === 'hard' && config?.sets?.generated) setCurrentSetId('generated');
                         else if (sess.difficulty === 'book' && config?.sets?.book) setCurrentSetId('book');
-                        else setCurrentSetId(config?.defaultSet || 'uscatu_legit');
+                        else setCurrentSetId(config?.defaultSet || 'arrays');
                     }
 
                     if (sess.selectedPart) setSelectedPart(sess.selectedPart);
+                    if (sess.quizOptions) setQuizOptions(sess.quizOptions);
 
                     setActiveQuestions(sess.activeQuestions);
                     setAnswers(sess.answers || {});
@@ -1340,6 +1519,7 @@
                             onAnswer={handleAnswer}
                             onNext={handleNextQuestion}
                             onExit={handleExit}
+                            quizOptions={quizOptions}
                         />
                     )}
 
@@ -1351,6 +1531,7 @@
                             isSubmitted={isSubmitted}
                             onSubmit={handlePracticeSubmit}
                             onExit={handleExit}
+                            quizOptions={quizOptions}
                         />
                     )}
 
